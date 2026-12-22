@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Asher's Super Strike</title>
+<meta name="claude:search" content="A 3D arcade ten-pin bowling game for kids, played by swiping. Pick one of three original worlds (Star Guardians, Turbo Loops, Critter Cove), swipe up the lane to bowl, curve the swipe to hook the ball, and knock down pins for strikes and spares. One or two players, 5 or 10 frames, optional bumpers.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Rubik:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--a:#43e8ff;--b:#ff3fa4;--d:#120a34;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#0a0626;color:#fff;font:700 17px/1.3 Rubik,system-ui,sans-serif;touch-action:none;overscroll-behavior:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:none;padding:0;touch-action:manipulation}
+button:focus-visible{outline:4px solid #fff;outline-offset:3px}
+svg{display:block;fill:currentColor}
+[hidden]{display:none!important}
+#gl{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;pointer-events:none}
+.screen>*{pointer-events:auto}
+h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0;line-height:1;text-align:center}
+.chunk{background:var(--a);color:var(--d);border-radius:18px;box-shadow:0 6px 0 color-mix(in srgb,var(--a) 55%,#000);transition:transform .08s,box-shadow .08s}
+.chunk:active{transform:translateY(5px);box-shadow:0 1px 0 color-mix(in srgb,var(--a) 55%,#000)}
+.dark{background:color-mix(in srgb,var(--d) 84%,transparent);border-radius:16px}
+.ic{width:52px;height:52px;display:grid;place-items:center}
+.ic svg{width:28px;height:28px}
+.off{opacity:.45}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","cannon-es":"https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"}}</script>
+</head>
+<body>
+<canvas id="gl" aria-label="Bowling lane. Swipe up to bowl. Keyboard: left and right arrows to move, space to bowl."></canvas>
+
+<style>
+#title{justify-content:space-between;align-items:center;padding:clamp(12px,3vh,30px) 16px clamp(14px,3vh,28px);gap:10px;background:linear-gradient(#0006,#0000 30%,#0000 45%,#000a)}
+#title h1{font-size:clamp(38px,min(11vw,13vh),104px);line-height:.88;color:#fff;-webkit-text-stroke:.16em var(--d);paint-order:stroke fill;filter:drop-shadow(0 .07em 0 var(--b));transform:rotate(-3deg);pointer-events:none;margin-top:clamp(30px,4vh,46px)}
+#title h1 small{display:block;font-size:.5em}
+#menu{width:min(900px,100%);display:grid;gap:clamp(10px,2vh,18px);justify-items:center}
+#cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,1.6vw,18px);width:100%}
+.card{position:relative;border-radius:20px;padding:0 4px 10px;overflow:hidden;border:4px solid #ffffff38;transition:transform .15s,border-color .15s;font-size:clamp(13px,2.3vw,21px)}
+.card[aria-pressed=true]{border-color:#fff;transform:translateY(-8px)}
+.card canvas{display:block;width:100%;aspect-ratio:1.45;object-fit:contain}
+.opts{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center}
+.opt{height:54px;min-width:74px;padding:0 14px;display:flex;align-items:center;justify-content:center;gap:8px}
+.opt svg{width:26px;height:26px}.opt canvas{width:46px;height:46px}
+#go{font-family:"Bowlby One","Arial Black",sans-serif;font-size:28px;height:66px;padding:0 34px;display:flex;align-items:center;gap:12px}
+#go svg{width:26px;height:26px}
+@media(max-height:480px){.card canvas{aspect-ratio:2.3}#title h1{margin-top:0}#go,.opt{height:48px}}
+@media(max-width:560px){.card canvas{aspect-ratio:1}#go{order:9;width:100%;justify-content:center}}
+</style>
+<section id="title" class="screen">
+  <h1><small>Asher's</small>Super Strike</h1>
+  <div id="menu">
+    <div id="cards" role="group" aria-label="Choose a world"></div>
+    <div class="opts">
+      <button id="oBall" class="opt dark" aria-label="Choose a ball"><canvas width="96" height="96"></canvas></button>
+      <button id="oPlayers" class="opt dark"></button>
+      <button id="oFrames" class="opt dark"></button>
+      <button id="oBump" class="opt dark"></button>
+      <button id="go" class="chunk" disabled><svg viewBox="0 0 24 24"><path d="M5 2l16 10L5 22z"/></svg><span>Loading</span></button>
+    </div>
+  </div>
+</section>
+
+<style>
+#hud{justify-content:space-between;padding:10px}
+.bar{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;pointer-events:none}.bar>*{pointer-events:auto}
+.tools{display:flex;gap:8px}
+#board{display:grid;gap:5px;flex:0 1 720px;min-width:0}
+.row{display:flex;gap:3px;padding:4px;opacity:.6;border:3px solid transparent}
+.row.on{opacity:1;border-color:var(--pc)}
+.who{flex:0 0 34px;display:grid;place-items:center;background:var(--pc);color:#10102a;border-radius:9px;font-weight:900;font-size:20px}
+.fr{flex:1 1 0;min-width:0;background:#ffffff1f;border-radius:7px;text-align:center;font-size:17px;line-height:22px;height:48px;overflow:hidden}
+.fr.now{background:#ffffff4a}.fr b{display:block;font-size:18px;font-weight:900;line-height:22px}
+.fr i{font-style:normal;display:inline-block;min-width:13px}.fr .x{color:var(--a)}
+.tot{flex:0 0 58px;display:grid;place-items:center;font-size:27px;font-weight:900}
+#bottom{display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}#bottom>*{pointer-events:auto}
+#ballBtn{width:76px;height:76px;border-radius:50%;border:4px solid #fff;overflow:hidden;background:var(--d)}#ballBtn canvas{width:100%;height:100%;display:block}
+#hint{position:fixed;left:50%;bottom:15%;width:70px;margin-left:-35px;pointer-events:none;animation:swipe 1.5s ease-in-out infinite}
+#hint svg{width:70px;height:70px;color:#fff;filter:drop-shadow(0 3px 0 #0009)}
+@keyframes swipe{0%{transform:translateY(40px);opacity:0}20%{opacity:1}70%{transform:translateY(-32vh);opacity:1}100%{transform:translateY(-36vh);opacity:0}}
+#pop{position:fixed;inset:0 0 14%;display:grid;place-content:center;justify-items:center;pointer-events:none;text-align:center}
+#pop h2{font-size:clamp(54px,min(17vw,27vh),190px);-webkit-text-stroke:.15em var(--d);paint-order:stroke fill;filter:drop-shadow(0 .06em 0 var(--b));animation:pop .5s cubic-bezier(.2,1.9,.4,1) both}
+#pop h2.big{color:var(--a)}
+#pop p{margin:14px 0 0;font-size:clamp(19px,3.4vw,30px);padding:8px 20px;animation:pop .4s .25s both}
+@keyframes pop{from{transform:scale(.2) rotate(-14deg);opacity:0}to{transform:scale(1) rotate(-3deg);opacity:1}}
+@media(max-width:640px){.bar{flex-wrap:wrap}#board{order:3;flex:1 0 100%}.fr{font-size:13px}.fr i{min-width:9px}.fr b{font-size:14px}.who{flex-basis:26px}.tot{flex-basis:44px;font-size:21px}}
+</style>
+<section id="hud" class="screen" hidden>
+  <div class="bar">
+    <button id="home" class="ic dark" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M12 2L1 12h3v10h6v-6h4v6h6V12h3z"/></svg></button>
+    <div id="board"></div>
+    <div class="tools">
+      <button id="mus" class="ic dark" aria-label="Music"><svg viewBox="0 0 24 24"><path d="M9 3l12-2v15a4 3 0 1 1-3-3V6L12 7v11a4 3 0 1 1-3-3z"/></svg></button>
+      <button id="snd" class="ic dark" aria-label="Sound effects"><svg viewBox="0 0 24 24"><path d="M2 8h5l7-6v20l-7-6H2zM17 7c3 2 3 8 0 10zM19 3c6 4 6 14 0 18l-1-2c4-3 4-11 0-14z"/></svg></button>
+    </div>
+  </div>
+  <div id="bottom"><button id="ballBtn" aria-label="Change ball"><canvas width="152" height="152"></canvas></button></div>
+  <div id="hint" hidden><svg viewBox="0 0 24 24"><path d="M9 11V4a2 2 0 0 1 4 0v6l6 1.6a2 2 0 0 1 1.5 2.3L19.4 20a3 3 0 0 1-3 2.4h-5a3 3 0 0 1-2.4-1.2L4 14.6a1.7 1.7 0 0 1 2.5-2.2z"/></svg></div>
+</section>
+<div id="pop" aria-live="polite"></div>
+
+<style>
+#tray{align-items:center;justify-content:center;padding:16px;background:#000a;z-index:5}
+#tray>div{width:min(640px,100%);padding:18px;border-radius:26px;border:4px solid var(--a);display:grid;gap:14px;justify-items:center;background:var(--d)}
+#tray h2{font-size:clamp(24px,5vw,38px)}
+#balls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:min(100%,82vh)}
+#balls button{border-radius:22px;background:#ffffff14;border:4px solid transparent;padding:4px}
+#balls button[aria-pressed=true]{border-color:#fff;background:#ffffff38}
+#balls button:active{transform:scale(.93)}
+#balls canvas{display:block;width:100%;aspect-ratio:1}
+</style>
+<section id="tray" class="screen" hidden><div role="dialog" aria-label="Choose a ball"><h2>Pick your ball</h2><div id="balls"></div><button id="trayX" class="opt chunk">Done</button></div></section>
+
+<style>
+#end{align-items:center;justify-content:center;gap:18px;padding:16px;background:#0008}
+#end h2{font-size:clamp(36px,9vw,84px);-webkit-text-stroke:.15em var(--d);paint-order:stroke fill}
+.res{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+.res>div{padding:14px 28px;text-align:center;border:4px solid var(--pc)}
+.res b{display:block;font:400 clamp(56px,12vw,96px)/1 "Bowlby One","Arial Black",sans-serif}
+.stars{display:flex;justify-content:center;gap:6px;margin:4px 0}.stars svg{width:40px;height:40px;color:#ffffff2e}.stars svg.on{color:#ffd21f}
+.stat{font-size:18px}
+</style>
+<section id="end" class="screen" hidden>
+  <h2 id="endT"></h2><div class="res" id="res"></div>
+  <div class="opts"><button id="again" class="opt chunk"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8h-3a5 5 0 1 1-5-5v4l7-5.500L12 0z"/></svg>Play again</button><button id="endHome" class="opt dark"><svg viewBox="0 0 24 24"><path d="M12 2L1 12h3v10h6v-6h4v6h6V12h3z"/></svg>Worlds</button></div>
+</section>
+<script>
+addEventListener('error',e=>{if(!window.G)document.querySelector('#go span').textContent='Check internet, then reload'},true);
+</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
