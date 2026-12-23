@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Asher's Super Strike</title>
-<meta name="claude:search" content="A 3D arcade ten-pin bowling game for kids, played by swiping. Pick one of three original worlds (Star Guardians, Turbo Loops, Critter Cove), swipe up the lane to bowl, curve the swipe to hook the ball, and knock down pins for strikes and spares. One or two players, 5 or 10 frames, optional bumpers.">
+<meta name="claude:search" content="A 3D arcade ten-pin bowling game for kids, played by swiping. Pick one of three original worlds (Star Guardians, Turbo Loops, Critter Cove), swipe up the lane to bowl, curve the swipe to hook the ball, and knock down pins for strikes and spares. One or two players, 5 or 10 frames, three difficulty levels and a spin control.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Super Strike">
@@ -50,6 +50,7 @@ h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0
 .opts{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center}
 .opt{height:54px;min-width:74px;padding:0 14px;display:flex;align-items:center;justify-content:center;gap:8px}
 .opt svg{width:26px;height:26px}.opt canvas{width:46px;height:46px}
+#oDiff{display:flex;padding:4px;gap:3px;height:54px}#oDiff button{padding:0 13px;border-radius:12px}#oDiff button[aria-pressed=true]{background:#fff;color:var(--d)}
 #go{font-family:"Bowlby One","Arial Black",sans-serif;font-size:28px;height:66px;padding:0 34px;display:flex;align-items:center;gap:12px}
 #go svg{width:26px;height:26px}
 @media(max-height:480px){.card canvas{aspect-ratio:2.3}#title h1{margin-top:0}#go,.opt{height:48px}}
@@ -65,7 +66,7 @@ h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0
       <button id="oBall" class="opt dark" aria-label="Choose a ball"><canvas width="96" height="96"></canvas></button>
       <button id="oPlayers" class="opt dark"></button>
       <button id="oFrames" class="opt dark"></button>
-      <button id="oBump" class="opt dark"></button>
+      <div id="oDiff" class="dark" role="group" aria-label="Difficulty"></div>
       <button id="go" class="chunk" disabled><svg viewBox="0 0 24 24"><path d="M5 2l16 10L5 22z"/></svg><span>Loading</span></button>
     </div>
   </div>
@@ -85,6 +86,12 @@ h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0
 .tot{flex:0 0 58px;display:grid;place-items:center;font-size:27px;font-weight:900}
 #bottom{display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}#bottom>*{pointer-events:auto}
 #ballBtn{width:76px;height:76px;border-radius:50%;border:4px solid #fff;overflow:hidden;background:var(--d)}#ballBtn canvas{width:100%;height:100%;display:block}
+#spin{display:flex;align-items:center;gap:6px;padding:6px;border-radius:26px;position:relative}
+#spin>button{width:62px;height:62px;border-radius:20px;display:grid;place-items:center;background:#ffffff1f}#spin>button:active{transform:scale(.92)}
+#spin svg{width:38px;height:38px}#spin .hot{background:var(--a);color:var(--d)}
+#spin #spinV{border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#cfd3ea 60%,#8f94b8);position:relative}
+#spinV::after{content:"";position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px;border-radius:50%;background:var(--b);transform:translateX(calc(var(--s,0)*19px));transition:transform .15s}
+#spin p{position:absolute;left:0;right:0;bottom:100%;margin:0 0 4px;text-align:center;font-size:17px;text-shadow:0 2px 4px #000}
 #hint{position:fixed;left:50%;bottom:15%;width:70px;margin-left:-35px;pointer-events:none;animation:swipe 1.5s ease-in-out infinite}
 #hint svg{width:70px;height:70px;color:#fff;filter:drop-shadow(0 3px 0 #0009)}
 @keyframes swipe{0%{transform:translateY(40px);opacity:0}20%{opacity:1}70%{transform:translateY(-32vh);opacity:1}100%{transform:translateY(-36vh);opacity:0}}
@@ -104,7 +111,12 @@ h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0
       <button id="snd" class="ic dark" aria-label="Sound effects"><svg viewBox="0 0 24 24"><path d="M2 8h5l7-6v20l-7-6H2zM17 7c3 2 3 8 0 10zM19 3c6 4 6 14 0 18l-1-2c4-3 4-11 0-14z"/></svg></button>
     </div>
   </div>
-  <div id="bottom"><button id="ballBtn" aria-label="Change ball"><canvas width="152" height="152"></canvas></button></div>
+  <div id="bottom"><button id="ballBtn" aria-label="Change ball"><canvas width="152" height="152"></canvas></button>
+    <div id="spin" class="dark" role="group" aria-label="Spin"><p>Spin</p>
+      <button id="spinL" aria-label="Spin left"><svg viewBox="0 0 24 24"><path d="M9 3L2 9.500 9 16v-4c5 0 7.500 2.500 8 9h4C20.500 12 16.500 7.200 9 7z"/></svg></button>
+      <button id="spinV"></button>
+      <button id="spinR" aria-label="Spin right"><svg viewBox="0 0 24 24"><path d="M15 3l7 6.500L15 16v-4c-5 0-7.500 2.500-8 9H3C3.500 12 7.500 7.200 15 7z"/></svg></button>
+    </div></div>
   <div id="hint" hidden><svg viewBox="0 0 24 24"><path d="M9 11V4a2 2 0 0 1 4 0v6l6 1.6a2 2 0 0 1 1.5 2.3L19.4 20a3 3 0 0 1-3 2.4h-5a3 3 0 0 1-2.4-1.2L4 14.6a1.7 1.7 0 0 1 2.5-2.2z"/></svg></div>
 </section>
 <div id="pop" aria-live="polite"></div>
@@ -119,7 +131,7 @@ h1,h2{font-family:"Bowlby One","Arial Black",sans-serif;font-weight:400;margin:0
 #balls button:active{transform:scale(.93)}
 #balls canvas{display:block;width:100%;aspect-ratio:1}
 </style>
-<section id="tray" class="screen" hidden><div role="dialog" aria-label="Choose a ball"><h2>Pick your ball</h2><div id="balls"></div><button id="trayX" class="opt chunk">Done</button></div></section>
+<section id="tray" class="screen" hidden><div role="dialog" aria-label="Choose a ball"><h2 id="trayT">Pick your ball</h2><div id="balls"></div><button id="trayX" class="opt chunk">Done</button></div></section>
 
 <style>
 #end{align-items:center;justify-content:center;gap:18px;padding:16px;background:#0008}
@@ -146,6 +158,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))(async()=>{
   sw.addEventListener('controllerchange',()=>{if(had&&!once&&(!window.G||G.state==='title')){once=true;location.reload()}});
   const reg=await sw.register('sw.js',{updateViaCache:'none'}),up=()=>{if(reg.waiting&&(!window.G||G.state==='title'))reg.waiting.postMessage('update')};
   up();reg.addEventListener('updatefound',()=>{const w=reg.installing;w&&w.addEventListener('statechange',up)});
+  reg.update().catch(()=>{});
   navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{});
   (await sw.ready).active.postMessage('check');
 }catch{}})();

@@ -5,17 +5,22 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { Sim, SPOTS, HALF, GUT_W, HEAD_Z, LANE_END, BALL_R, COM } from './physics.js';
+import { Sim, HOOK, SPOTS, HALF, GUT_W, HEAD_Z, LANE_END, BALL_R, COM } from './physics.js';
 import { THEMES, mat, glow, tex, flap, critterName } from './themes.js';
 import { fx, rolling, play, unlock, setSfx, setMusic } from './audio.js';
 
 const $ = s => document.querySelector(s), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const KEY = 'superStrike_v1';
-const save = { theme: 0, players: 1, frames: 5, bump: true, sfx: true, music: true, ball: [0, 0, 0], best: {}, friends: [0, 0, 0], seen: false };
+const save = { theme: 0, players: 1, frames: 5, diff: 0, sfx: true, music: true, ball: [0, 0, 0], ball2: [1, 1, 1], best: {}, friends: [0, 0, 0], seen: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { }
+if (save.bump === false) save.diff = 1; delete save.bump;
+const LEVELS = [{ name: 'Easy', bump: true, help: .55, comp: 1, aim: .1, guide: 1 }, { name: 'Medium', bump: false, help: .25, comp: 1, aim: .1, guide: 1 }, { name: 'Hard', bump: false, help: 0, comp: .5, aim: .13, guide: .8 }];
+const lev = () => LEVELS[save.diff] || LEVELS[0];
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { } };
 if (!THEMES[save.theme]) save.theme = 0;
+
+let state = 'title', spin = 0, ballX = 0, players = [], turn = 0, frame = 0, stand = 10, tState = 0, downNow = 0, sweep = null, serial = 0;
 
 /* ---------- renderer ---------- */
 const canvas = $('#gl');
@@ -128,9 +133,10 @@ function join(k, quiet) { // a new friend turns up to watch
   f = live.friend(k + (TH.id === 'critters' ? 1 : 0)); const s = live.spots[k % 12]; f.position.set(...s); f.rotation.y = -Math.sign(s[0]) * .5; f.scale.setScalar(TH.id === 'space' ? .95 : .82); world.add(f); f.userData.base = f.position.y; f.userData.born = quiet ? 9 : 0; f.userData.size = f.scale.x; crowd.push(f);
 }
 const ballShot = (cv, k) => snap(cv, () => { const b = (TH.ballsMade[k] ||= TH.balls[k]()).clone(); b.visible = true; b.position.set(0, 0, 0); b.rotation.set(-.35, -1.3, 0); b.scale.setScalar(2.15); return b; }, 2.75, 0);
-function fillTray() { document.querySelectorAll('#balls button').forEach((e, k) => { ballShot(e.firstChild, k); e.setAttribute('aria-pressed', k === save.ball[save.theme]); }); }
+function fillTray() { document.querySelectorAll('#balls button').forEach((e, k) => { ballShot(e.firstChild, k); e.setAttribute('aria-pressed', k === bag()[save.theme]); }); $('#trayT').textContent = players.length > 1 && state !== 'title' ? `Player ${turn + 1}, pick your ball` : 'Pick your ball'; }
+const bag = () => players.length > 1 && turn === 1 && state !== 'title' ? save.ball2 : save.ball;
 function setBall(k) {
-  save.ball[save.theme] = k; if (ball) scene.remove(ball); ball = TH.ballsMade?.[k] || TH.balls[k](); (TH.ballsMade ||= [])[k] = ball; scene.add(ball);
+  bag()[save.theme] = k; if (ball) scene.remove(ball); ball = TH.ballsMade?.[k] || TH.balls[k](); (TH.ballsMade ||= [])[k] = ball; scene.add(ball);
   retBalls.clear(); for (let i = 1; i < 4; i++) { const j = (k + i) % 6, m = (TH.ballsMade[j] ||= TH.balls[j]()).clone(); m.visible = true; m.position.set(0, 1.12, -.9 + (i - 1) * .82); m.rotation.set(i, i * 2, 0); retBalls.add(m); }
   ballShot($('#ballBtn canvas'), k); ballShot($('#oBall canvas'), k);
 }
@@ -154,7 +160,6 @@ function camera(dt, t) {
 }
 
 /* ---------- match ---------- */
-let state = 'title', ballX = 0, players = [], turn = 0, frame = 0, stand = 10, tState = 0, downNow = 0, sweep = null, serial = 0;
 const COLORS = ['#43c6ff', '#ff8b3d'];
 export function score(frames, n) { // running total after each frame, null while a bonus is pending
   const r = frames.flat(), out = []; let i = 0, sum = 0, ok = true;
@@ -169,10 +174,12 @@ export function score(frames, n) { // running total after each frame, null while
 }
 function newGame() {
   players = Array.from({ length: save.players }, () => ({ fr: [], strikes: 0, spares: 0 })); turn = frame = 0; stand = 10; serial++;
-  sim.setBumpers(save.bump); bumpers.visible = save.bump; sim.rack(); sweep = null; $('#title').hidden = $('#end').hidden = true; $('#hud').hidden = false; $('#pop').innerHTML = ''; board(); aim();
+  sim.setBumpers(lev().bump); bumpers.visible = lev().bump; sim.rack(); sweep = null; $('#title').hidden = $('#end').hidden = true; $('#hud').hidden = false; $('#pop').innerHTML = ''; board(); aim(); if (save.players > 1) callPlayer();
 }
-function aim() { state = 'aim'; ballX = 0; sim.holdBall(0); dropT = 0; impact = false; slow = 0; tp.length = 0; $('#hint').hidden = save.seen; }
-function goHome() { serial++; state = 'title'; sweep = null; sim.rack(); sim.holdBall(0); bumpers.visible = save.bump; $('#hud').hidden = $('#end').hidden = true; $('#title').hidden = false; $('#pop').innerHTML = ''; rolling(0); tray(false); }
+function callPlayer() { const id = serial; pop(`<span style="color:${COLORS[turn]}">Player ${turn + 1}</span>`, 'Your turn!'); setTimeout(() => { if (id === serial && state === 'aim') $('#pop').innerHTML = ''; }, 1100); }
+function setSpin(v) { spin = clamp(v, -1, 1); $('#spin').style.setProperty('--s', spin); $('#spinV').setAttribute('aria-label', spin ? `Spin ${spin < 0 ? 'left' : 'right'} ${Math.abs(spin) * 100}%, tap to clear` : 'No spin'); $('#spinL').classList.toggle('hot', spin < 0); $('#spinR').classList.toggle('hot', spin > 0); }
+function aim() { state = 'aim'; setSpin(0); if (players.length > 1) setBall(bag()[save.theme] % 6); ballX = 0; sim.holdBall(0); dropT = 0; impact = false; slow = 0; tp.length = 0; $('#hint').hidden = save.seen; $('#spin').hidden = false; }
+function goHome() { serial++; state = 'title'; sweep = null; sim.rack(); sim.holdBall(0); players = []; turn = 0; setBall(save.ball[save.theme] % 6); bumpers.visible = lev().bump; $('#hud').hidden = $('#end').hidden = true; $('#title').hidden = false; $('#pop').innerHTML = ''; rolling(0); tray(false); }
 function board() {
   $('#board').innerHTML = players.map((p, i) => {
     const s = score(p.fr, save.frames), c = [];
@@ -186,13 +193,14 @@ function board() {
 const pop = (h, p, big) => { $('#pop').innerHTML = `<h2${big ? ' class="big"' : ''}>${h}</h2>${p ? `<p class="dark">${p}</p>` : ''}`; };
 function launch(slope, hook, power) {
   if (state !== 'aim' || sweep || dropT < .35) return;
-  if (save.bump) { // a little friendly help while the bumpers are up
+  hook = clamp(hook + spin, -1, 1);
+  if (lev().help) { // a little friendly help, most of it on Easy
     const up = sim.up(); let tx = ballX + slope * -HEAD_Z, best = 0, bd = 9;
     for (const i of up) { const d = Math.abs(SPOTS[i][0] - tx); if (d < bd) { bd = d; best = SPOTS[i][0]; } }
     if (up.length === 10) best = tx < 0 ? -.2 : .2;
-    slope += (best - tx) * .55 / -HEAD_Z;
+    slope += (best - tx) * lev().help / -HEAD_Z;
   }
-  state = 'roll'; tState = 0; save.seen = true; store(); $('#hint').hidden = true; $('#pop').innerHTML = ''; fx.throw(); sim.launch(slope, hook, power);
+  state = 'roll'; tState = 0; save.seen = true; store(); $('#hint').hidden = $('#spin').hidden = true; $('#pop').innerHTML = ''; fx.throw(); sim.launch(slope, hook, power, lev().comp);
 }
 function finishRoll() {
   const up = sim.up(), k = clamp(stand - up.length, 0, 10), p = players[turn], fr = p.fr[frame] ||= [], last = frame === save.frames - 1; fr.push(k); stand = up.length;
@@ -207,14 +215,14 @@ function finishRoll() {
   sweep = { t: strike || spare ? -1.5 : -.55, fresh, up, over: false, dropped: false, next: () => {
     if (fresh) stand = 10;
     if (done) { turn++; if (turn >= players.length) { turn = 0; frame++; } if (frame >= save.frames) return end(); }
-    board(); $('#pop').innerHTML = ''; if (done && players.length > 1) { const id = serial; pop(`<span style="color:${COLORS[turn]}">Player ${turn + 1}</span>`); setTimeout(() => { if (id === serial && state === 'aim') $('#pop').innerHTML = ''; }, 1100); } aim();
+    board(); $('#pop').innerHTML = ''; if (done && players.length > 1) callPlayer(); aim();
   } };
 }
 function end() {
   state = 'over'; board(); $('#pop').innerHTML = ''; $('#hud').hidden = true; $('#end').hidden = false; sim.holdBall(0); fx.win(); mood.happy = 1; for (const x of [-2, 2]) burst(x, 1, -20, 80, 7, 2);
-  const tot = players.map(p => score(p.fr, save.frames).total), max = Math.max(...tot), key = save.frames + '', best = save.best[key] || 0; if (max > best) save.best[key] = max; store();
+  const tot = players.map(p => score(p.fr, save.frames).total), max = Math.max(...tot), key = save.frames + (save.diff ? '-' + save.diff : ''), best = save.best[key] || 0; if (max > best) save.best[key] = max; store();
   const tie = tot.length > 1 && tot[0] === tot[1]; $('#endT').textContent = tot.length > 1 ? (tie ? 'It’s a tie!' : `Player ${tot.indexOf(max) + 1} wins!`) : max > best ? 'New best score!' : 'Great game!';
-  const per = save.frames * 7; $('#res').innerHTML = players.map((p, i) => { const n = tot[i] >= per * 1.5 ? 3 : tot[i] >= per ? 2 : 1; return `<div class="dark" style="--pc:${COLORS[i]}"><b>${tot[i]}</b><div class="stars">${[1, 2, 3].map(k => `<svg viewBox="0 0 24 24" class="${k <= n ? 'on' : ''}"><path d="M12 1l3.300 7 7.700.900-5.700 5.200 1.600 7.600L12 17.900 5.100 21.700l1.600-7.600L1 8.900 8.700 8z"/></svg>`).join('')}</div><div class="stat">${p.strikes} strike${p.strikes === 1 ? '' : 's'}, ${p.spares} spare${p.spares === 1 ? '' : 's'}</div><div class="stat">Best: ${save.best[key] || 0}</div></div>`; }).join('');
+  const per = save.frames * 7; $('#res').innerHTML = players.map((p, i) => { const n = tot[i] >= per * 1.5 ? 3 : tot[i] >= per ? 2 : 1; return `<div class="dark" style="--pc:${COLORS[i]}"><b>${tot[i]}</b><div class="stars">${[1, 2, 3].map(k => `<svg viewBox="0 0 24 24" class="${k <= n ? 'on' : ''}"><path d="M12 1l3.300 7 7.700.900-5.700 5.200 1.600 7.600L12 17.900 5.100 21.700l1.600-7.600L1 8.900 8.700 8z"/></svg>`).join('')}</div><div class="stat">${p.strikes} strike${p.strikes === 1 ? '' : 's'}, ${p.spares} spare${p.spares === 1 ? '' : 's'}</div><div class="stat">${lev().name} best: ${save.best[key] || 0}</div></div>`; }).join('');
 }
 
 /* ---------- swipe ---------- */
@@ -234,11 +242,11 @@ const letGo = e => {
   if (dy < innerHeight * .05 || dy < Math.abs(dx) * .5) return;
   let bow = 0; for (let k = i; k < p.length; k++) { const q = ((p[k][0] - a[0]) * dy + (p[k][1] - a[1]) * dx) / len; if (Math.abs(q) > Math.abs(bow)) bow = q; }
   let hook = -bow / len * 5; hook = Math.abs(hook) < .22 ? 0 : clamp(hook, -1, 1);
-  launch(clamp(dx / dy * .17, -.1, .1), hook, clamp((dy / innerHeight / ms * 1000 - .5) / 2.6, 0, 1));
+  launch(clamp(dx / dy * .17, -lev().aim, lev().aim), hook, clamp((dy / innerHeight / ms * 1000 - .5) / 2.6, 0, 1));
 };
 canvas.addEventListener('pointerup', letGo); canvas.addEventListener('pointercancel', letGo);
 for (const t of ['touchstart', 'touchmove', 'gesturestart', 'dblclick']) document.addEventListener(t, e => { if (e.target === canvas) e.preventDefault(); }, { passive: false });
-addEventListener('keydown', e => { if (e.key === 'Escape') tray(false); if (state !== 'aim' || !$('#tray').hidden) return; if (e.key === 'ArrowLeft') ballX = clamp(ballX - .1, -1.1, 1.1); else if (e.key === 'ArrowRight') ballX = clamp(ballX + .1, -1.1, 1.1); else if ((e.key === ' ' || e.key === 'ArrowUp') && !e.target.closest('button')) { unlock(); launch(0, 0, .6); e.preventDefault(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') tray(false); if (state !== 'aim' || !$('#tray').hidden) return; if (e.key === 'ArrowLeft') ballX = clamp(ballX - .1, -1.1, 1.1); else if (e.key === 'ArrowRight') ballX = clamp(ballX + .1, -1.1, 1.1); else if (e.key === 'a') setSpin(spin - .5); else if (e.key === 'd') setSpin(spin + .5); else if ((e.key === ' ' || e.key === 'ArrowUp') && !e.target.closest('button')) { unlock(); launch(0, 0, .6); e.preventDefault(); } });
 
 /* ---------- main loop ---------- */
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t); let acc = 0, T = 0;
@@ -270,7 +278,7 @@ function update(dt) {
   if (state === 'roll' && !impact && !sim.gutter) { tp.unshift(ball.position.clone()); if (tp.length > TN) tp.pop(); } else tp.pop();
   for (let i = 0; i < TN; i++) { const p = tp[i]; if (p) O.position.copy(p); O.rotation.set(0, 0, 0); O.scale.setScalar(p ? 1 - i / TN : 0); O.updateMatrix(); trail.setMatrixAt(i, O.matrix); } trail.instanceMatrix.needsUpdate = true;
   shockT += dt; shock.visible = shockT < .6; if (shock.visible) { shock.scale.setScalar(.3 + shockT * 7); shock.material.opacity = 1 - shockT / .6; }
-  chev.visible = state === 'aim'; chev.children.forEach((c, i) => { const f = (i + T * 2.2 % 1) / 7; c.position.set(ball.position.x, .03, -1 - f * 8); c.material.opacity = Math.sin(f * Math.PI) * .75; });
+  chev.visible = state === 'aim'; chev.children.forEach((c, i) => { const f = (i + T * 2.2 % 1) / 7; const g = f * .8 * lev().guide, D = spin * HOOK / 2; c.position.set(ball.position.x - lev().comp * D * g + D * g * g, .03, -1 - g * 21); c.rotation.z = Math.atan((lev().comp * D - 2 * D * g) / 24) * 1.5; c.material.opacity = Math.sin(f * Math.PI) * .75; });
   live.update(T, dt, mood);
   crowd.forEach((c, i) => { const u = c.userData; u.born += dt; const g = Math.min(1, u.born * 2.5), s = u.size * (g < 1 ? g * (1 + Math.sin(g * Math.PI) * .5) : 1); c.scale.setScalar(s); c.position.y = u.base + Math.abs(Math.sin(T * 7.5 + i * 1.3)) * .55 * mood.happy + Math.abs(Math.sin(T * 2 + i)) * .04; c.rotation.z = Math.sin(T * 3 + i) * .05; flap(c, T, mood); });
   deck.intensity = 9 + (mood.happy > .3 ? Math.sin(T * 26) * 5 * mood.happy * !calm : 0); stepBits(dt); camera(dt, T);
@@ -285,12 +293,13 @@ function loop(now) { requestAnimationFrame(loop); if (window.G.manual) return; c
 /* ---------- menu ---------- */
 const PERSON = '<svg viewBox="0 0 24 24"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm-9 10c0-5 4-8 9-8s9 3 9 8z"/></svg>';
 function opts() {
-  $('#oPlayers').innerHTML = PERSON.repeat(save.players); $('#oPlayers').setAttribute('aria-label', save.players + ' player' + (save.players > 1 ? 's' : ''));
-  $('#oFrames').textContent = save.frames + ' frames'; $('#oBump').textContent = 'Bumpers ' + (save.bump ? 'on' : 'off'); $('#oBump').classList.toggle('off', !save.bump);
-  $('#mus').classList.toggle('off', !save.music); $('#snd').classList.toggle('off', !save.sfx); $('#mus').setAttribute('aria-pressed', save.music); $('#snd').setAttribute('aria-pressed', save.sfx); setMusic(save.music); setSfx(save.sfx); bumpers.visible = save.bump; store();
+  $('#oPlayers').innerHTML = PERSON.repeat(save.players) + save.players + ' player' + (save.players > 1 ? 's' : '');
+  $('#oFrames').textContent = save.frames + ' frames'; $('#oDiff').innerHTML = LEVELS.map((l, i) => `<button aria-pressed="${i === save.diff}">${l.name}</button>`).join('');
+  $('#mus').classList.toggle('off', !save.music); $('#snd').classList.toggle('off', !save.sfx); $('#mus').setAttribute('aria-pressed', save.music); $('#snd').setAttribute('aria-pressed', save.sfx); setMusic(save.music); setSfx(save.sfx); bumpers.visible = lev().bump; store();
 }
 const on = (id, f) => $(id).addEventListener('click', () => { unlock(); fx.tap(); f(); });
-on('#oPlayers', () => { save.players = 3 - save.players; opts(); }); on('#oFrames', () => { save.frames = save.frames === 5 ? 10 : 5; opts(); }); on('#oBump', () => { save.bump = !save.bump; opts(); });
+on('#oPlayers', () => { save.players = 3 - save.players; opts(); }); on('#oFrames', () => { save.frames = save.frames === 5 ? 10 : 5; opts(); }); $('#oDiff').addEventListener('click', e => { const i = [...$('#oDiff').children].indexOf(e.target); if (i < 0) return; unlock(); fx.tap(); save.diff = i; opts(); });
+on('#spinL', () => setSpin(spin - .5)); on('#spinR', () => setSpin(spin + .5)); on('#spinV', () => setSpin(0));
 on('#mus', () => { save.music = !save.music; opts(); }); on('#snd', () => { save.sfx = !save.sfx; opts(); });
 on('#go', newGame); on('#again', newGame); on('#home', goHome); on('#endHome', goHome); const tray = open => { $('#tray').hidden = !open; if (open) fillTray(); };
 on('#ballBtn', () => { if (state !== 'roll') tray(true); }); on('#oBall', () => tray(true)); on('#trayX', () => tray(false));

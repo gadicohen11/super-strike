@@ -1,7 +1,7 @@
 // Offline copy of Super Strike. Change VERSION on every deploy.
 // Files live in IndexedDB, not the Cache API: Captain Asher shares this web origin and its
 // service worker deletes every cache that is not its own.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const FILES = ['index.html', 'game.js', 'themes.js', 'physics.js', 'audio.js', 'three-lib.js', 'cannon-es.js', 'bowlby-one.woff2', 'rubik-700.woff2', 'rubik-900.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', woff2: 'font/woff2', png: 'image/png', webmanifest: 'application/manifest+json' };
 let dbp;

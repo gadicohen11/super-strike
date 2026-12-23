@@ -9,6 +9,7 @@ export const HEAD_Z = -24, SPACING = 0.9, ROW = SPACING * 0.866, LANE_END = -27.
 export const SPOTS = [];
 for (let r = 0; r < 4; r++) for (let i = 0; i <= r; i++) SPOTS.push([(i - r / 2) * SPACING, HEAD_Z - r * ROW]);
 
+export const HOOK = 5; // sideways reach of a full spin
 const ENV = 4, SOLID = 1, FEET = 2;
 
 export class Sim {
@@ -63,7 +64,7 @@ export class Sim {
     if (v < 0.9) return;
     if (a === this.ball) {
       if (o.isPin) { this.touched = true; this.onHit('ballpin', v, a.position); }
-      else if (this.bumpers.includes(o)) this.onHit('bumper', v, a.position);
+      else if (this.bumpers.includes(o)) { this.bumped = true; this.onHit('bumper', v, a.position); }
     } else if (o.isPin && a.idx < o.idx) this.onHit('pinpin', v, a.position);
     else if (!o.isPin && o !== this.ball && v > 2.2) this.onHit('pinfloor', v, a.position);
   }
@@ -94,13 +95,15 @@ export class Sim {
     const b = this.ball; b.type = C.Body.KINEMATIC; this.rolling = false; this.touched = false;
     b.position.set(x, BALL_R, 0); b.velocity.setZero(); b.angularVelocity.setZero(); b.quaternion.set(0, 0, 0, 1); b.aabbNeedsUpdate = true;
   }
-  // slope: sideways drift per unit of lane. hook: how much the path bows (-1..1). power 0..1
-  launch(slope, hook, power) {
+  // slope: sideways drift per unit of lane. hook: spin (-1..1), + curls right. power 0..1
+  // comp: 1 = the start is angled so the curl still ends on target, less = the player must aim off
+  launch(slope, hook, power, comp = 1) {
     const b = this.ball, v = 14.5 + 11.5 * power, T = -HEAD_Z / v;
     b.type = C.Body.DYNAMIC; b.wakeUp();
-    this.hookA = hook * 2.6 / (T * T);
-    b.velocity.set(slope * v - this.hookA * T / 2, 0, -v);
-    b.angularVelocity.set(-v / BALL_R, 0, -b.velocity.x / BALL_R);
+    this.hookA = hook * HOOK / (T * T);
+    b.velocity.set(slope * v - this.hookA * T / 2 * comp, 0, -v);
+    b.angularVelocity.set(-v / BALL_R, -hook * 16, -b.velocity.x / BALL_R);
+    this.vx0 = b.velocity.x; this.bumped = false;
     this.rolling = true; this.t = 0; this.gutter = false; this.touched = false;
   }
   step(dt) {
@@ -108,7 +111,7 @@ export class Sim {
     if (this.rolling) {
       this.t += dt;
       const p = b.position;
-      if (!this.gutter && !this.touched && p.z > HEAD_Z + 0.5) b.velocity.x += this.hookA * dt;
+      if (!this.gutter && !this.touched && !this.bumped && p.z > HEAD_Z + 0.5) b.velocity.x = this.vx0 + this.hookA * this.t; // the curl
       if (!this.gutter && Math.abs(p.x) > HALF + 0.02 && p.z > LANE_END && p.y < BALL_R - 0.05) { this.gutter = true; this.onHit('gutter', 5, p); }
       if (this.gutter && p.z > LANE_END) { // stay in the channel
         const s = Math.sign(p.x), c = s * (HALF + GUT_W / 2);
